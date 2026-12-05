@@ -11,12 +11,16 @@ rem                              3840x2160 on a 12 GB card. Steps 2-4 keep 2560x
 rem   Play-Rig-5600-3060.cmd 2   + skinned meshes (skin, hair) waited for (VICTORY_CHARACTER_WAIT=1)
 rem   Play-Rig-5600-3060.cmd 3   + DLSS told the camera planes nearer first (VICTORY_DLSS_PLANES_ORDER=1)
 rem   Play-Rig-5600-3060.cmd 4   + NIS sharpening of DLSS's output (VICTORY_SHARPEN=0.5; F1 changes it live)
+rem   Play-Rig-5600-3060.cmd 5   + the NaN scrub keeps infinities (VICTORY_NAN_SCRUB_HOLD=1): a sky or
+rem                              sun texel past the float range is 65504, not a black 0
+rem   Play-Rig-5600-3060.cmd 6   + exact NVIDIA float forms instead of the fast ones
+rem                              (VICTORY_FAST_FLOAT=0 VICTORY_HOST_FLOAT=23); a cold shader cache
 rem
 rem Suffixes, after the number (only one change each):
 rem   h   run the face relocation pass (02384a60fda6f2d0) Play-VIctory.cmd leaves out ("2h" vs "2")
 rem   f   AMD FSR 3 frame generation 2x ("4f" vs "4"); the logs keep rendered and shown fps apart
 rem
-rem No argument: step 4. Each run's log goes to bench-logs\, and the F1 menu file is a fresh one
+rem No argument: step 4 (steps 5 and 6 are under test). Each run's log goes to bench-logs\, and the F1 menu file is a fresh one
 rem per run there, so a choice saved in F1 never leaks into the next step. Then:
 rem   python scripts\rig-bench-summary.py bench-logs\step*.log
 setlocal EnableExtensions
@@ -38,7 +42,7 @@ if /i "%STEPNUM%"=="s" (
 )
 if "%STEPNUM%"=="" goto :bad_step
 for /f "delims=0123456789" %%X in ("%STEPNUM%") do goto :bad_step
-if %STEPNUM% GTR 4 goto :bad_step
+if %STEPNUM% GTR 6 goto :bad_step
 if defined VICTORY_RUNNER if not exist "%VICTORY_RUNNER%" (
     echo Not found: %VICTORY_RUNNER%
     echo Step "s" needs the stock build beside this file ^(the CI artifact has it^).
@@ -57,6 +61,9 @@ set "VICTORY_PIPELINE_WORKERS=4"
 set "VICTORY_DSTORAGE_WORKERS=4"
 set "VICTORY_CARD_WINDOWS_MB=3200"
 set "VICTORY_CARD_WINDOWS_IDLE_MS=20000"
+rem Play-VIctory.cmd's own defaults, named here so the log shows them in every step.
+set "VICTORY_NAN_SCRUB=1"
+set "VICTORY_FAST_FLOAT=1"
 
 rem ---- The steps (cumulative) ----
 set "VICTORY_NATIVE_1440P=0"
@@ -66,7 +73,14 @@ set "VICTORY_SHARPEN=0"
 if %STEPNUM% GEQ 1 set "VICTORY_NATIVE_1440P=1"
 if %STEPNUM% GEQ 2 set "VICTORY_CHARACTER_WAIT=1"
 if %STEPNUM% GEQ 3 set "VICTORY_DLSS_PLANES_ORDER=1"
+set "VICTORY_NAN_SCRUB_HOLD=0"
+set "VICTORY_HOST_FLOAT=0"
 if %STEPNUM% GEQ 4 set "VICTORY_SHARPEN=0.5"
+if %STEPNUM% GEQ 5 set "VICTORY_NAN_SCRUB_HOLD=1"
+if %STEPNUM% GEQ 6 (
+    set "VICTORY_FAST_FLOAT=0"
+    set "VICTORY_HOST_FLOAT=23"
+)
 rem The stock default (Play-VIctory.cmd), named here so the log shows it in every step.
 set "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298"
 if "%FACES%"=="1" set "VICTORY_LEAVE_OUT=731a39171b568298"
@@ -86,6 +100,7 @@ echo  Rig profile  : Ryzen 5 5600 / RTX 3060 12 GB / 32 GB / 1080p
 echo  Step         : %STEP%   (Series X, DLSS %VICTORY_DLSS_MODE%)
 if defined VICTORY_RUNNER echo  Build        : %VICTORY_RUNNER%
 echo  1440p output : %VICTORY_NATIVE_1440P%   character wait: %VICTORY_CHARACTER_WAIT%   planes order: %VICTORY_DLSS_PLANES_ORDER%   sharpen: %VICTORY_SHARPEN%
+echo  NaN hold     : %VICTORY_NAN_SCRUB_HOLD%   fast float: %VICTORY_FAST_FLOAT%   host float: %VICTORY_HOST_FLOAT%
 echo  Leave out    : %VICTORY_LEAVE_OUT%
 echo  FSR 3 FG     : %VICTORY_FSR_FRAMEGEN% (x%VICTORY_FRAMEGEN_X%)
 echo  Log          : %VICTORY_LOG_FILE%
@@ -94,5 +109,5 @@ call "%ROOT%\Play-VIctory.cmd" %2 %3 %4 %5 %6 %7 %8 %9
 endlocal & exit /b %errorlevel%
 
 :bad_step
-echo Unknown step "%STEP%": use s, 0, 1, 2, 3 or 4, with h and/or f after the number.
+echo Unknown step "%STEP%": use s or 0 to 6, with h and/or f after the number.
 endlocal & exit /b 2
