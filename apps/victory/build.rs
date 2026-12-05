@@ -16,7 +16,31 @@
 //! refused before a frame is drawn. `d3d12.dll` is imported the usual way
 //! there: loaded before `main`, it reads the 614 the static starts with, which
 //! is the version the `D3D12` folder holds.
+/// The checkout's revision for the run header (`header.rs`): `git rev-parse`'s
+/// short hash, `+changes` when tracked files differ from it, `unknown`
+/// without git or outside a checkout (a source archive).
+fn revision() -> String {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let Some(hash) = git(&["rev-parse", "--short=12", "HEAD"]).filter(|h| !h.is_empty()) else {
+        return "unknown".to_owned();
+    };
+    let changed = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    if changed { format!("{hash}+changes") } else { hash }
+}
+
 fn main() {
+    println!("cargo:rustc-env=VICTORY_GIT_REV={}", revision());
+    // A new commit or a staged change: the revision is read again.
+    for path in ["../../.git/HEAD", "../../.git/logs/HEAD", "../../.git/index"] {
+        println!("cargo:rerun-if-changed={path}");
+    }
     match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
         Ok("msvc") => {
             println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");

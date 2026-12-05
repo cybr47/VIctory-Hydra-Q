@@ -800,7 +800,9 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
 /// thread may have grown or left (sampling live threads read reserved stack
 /// pages and faulted, run perfil-barco 28/11). Registers that point into the
 /// copied range are moved into the copy; a frame register that points
-/// elsewhere ends the walk.
+/// elsewhere ends the walk. Only the diagnostics build's sampler
+/// (`stacks`) calls it.
+#[cfg(feature = "diagnostics")]
 pub(crate) fn unwind_copy(context: CONTEXT, copy: &[u8], len: usize, frames: &mut Vec<u64>) {
     let mut aligned = Aligned16(context);
     let context = &mut aligned.0;

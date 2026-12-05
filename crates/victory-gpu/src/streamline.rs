@@ -1992,6 +1992,12 @@ fn evaluate(host: &crate::host::HostList, up: &Upscale, id: u64) -> bool {
         Ok(recorded) => recorded,
         Err(why) => return fail(&why),
     };
+    // VICTORY_SHARPEN (crate::sharpen, Darner 82aa862): NIS sharpening of what DLSS just
+    // wrote, before the title tone-maps it and draws its interface. Off (0, the default):
+    // one atomic load.
+    if let Some((output, state)) = textures[OUTPUT].as_ref() {
+        crate::sharpen::after_dlss(host, output, *state, camera.output);
+    }
     crate::external::output_written(up.resources[OUTPUT].0);
     DLSS_LAST_FRAME.fetch_max(crate::queue::frame_count(), AcqRel);
     EVALUATED.fetch_add(1, Relaxed);
@@ -2105,6 +2111,15 @@ fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exp
     record_mode(list, textures, camera, pre_exposure, id, None)
 }
 
+/// `VICTORY_DLSS_PLANES_ORDER=1` (read once; off by default): DLSS upscaling
+/// is told the camera's planes in order, nearer first ([`plan::Camera::for_upscaling`]),
+/// and its constants are logged 8 in a row every 240 upscalings. Unset or any
+/// other value: the planes as named. Ported from Darner b88866e (from
+/// stasadance's PR #3743 on the old GitHub repo, a48d4df058 + 29cdc4af46).
+fn dlss_planes_order_on() -> bool {
+    crate::asked_for!("VICTORY_DLSS_PLANES_ORDER")
+}
+
 fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exposure: f32, id: u64, selected: Option<u32>) -> Result<Recorded, String> {
     let (Some(plan), Some(sl), Some(functions)) = (PLAN.get(), SL.get(), FUNCTIONS.get()) else {
         return Err("Streamline is not ready".into());
@@ -2207,9 +2222,34 @@ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pr
     calls.last = Some((mode, camera.render, output));
     *LAST_UPSCALE.lock().unwrap_or_else(|e| e.into_inner()) = Some((mode, camera.render, output, asked_preset, std::time::Instant::now()));
     let token = frame_token(sl, id as u32).ok_or("no frame token")?;
-    let mut constants = camera.constants(plan.asked.jitter, plan.asked.mvec);
+    // `VICTORY_DLSS_PLANES_ORDER=1`: the nearer plane as the near one, as
+    // frame generation has it. The title names the far plane first (near
+    // 10000, far 0.05, inverted depth), which as named made an endless
+    // projection from 10000 on and DLSS linearised depth against it (a
+    // smear, worst where depth tells most apart: foliage and edges against
+    // the sky). Off: the planes as named, as upscaling was recorded before.
+    let in_order = dlss_planes_order_on();
+    let mut constants = camera.for_upscaling(in_order).constants(plan.asked.jitter, plan.asked.mvec);
     if DLSS_RESET_ONCE.swap(false, AcqRel) {
         constants.reset = abi::TRUE;
+    }
+    if in_order {
+        // The jitter sequence and the rest of what upscaling is told, now and
+        // then: a smear that comes and goes is matched to these by time.
+        static N: AtomicU64 = AtomicU64::new(0);
+        let n = N.fetch_add(1, Relaxed);
+        if n % 240 < 8 {
+            tracing::info!(
+                n,
+                render = ?camera.render,
+                jitter = ?constants.jitter_offset,
+                mvec_scale = ?constants.mvec_scale,
+                reset = constants.reset,
+                near = constants.camera_near,
+                far = constants.camera_far,
+                "DLSS: upscaling constants (8 in a row every 240)"
+            );
+        }
     }
     // SAFETY: constants for this frame and viewport.
     let code = unsafe { (sl.set_constants)(&constants, token, &viewport) };

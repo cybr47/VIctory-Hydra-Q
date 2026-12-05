@@ -279,7 +279,13 @@ if not defined VICTORY_PAIRED_LANES set "VICTORY_PAIRED_LANES=1"
 echo ============================================================================
 echo  VIctory-Hydra v2.1 (Stage 18 — 30s Fast Boot ^& RAM/VRAM Split)
 echo  Game    : %VICTORY_GAME_DIR%
-if defined VICTORY_AUTOTUNE_SUMMARY echo  AutoTune: %VICTORY_AUTOTUNE_SUMMARY%
+rem The summary holds "|" and "->": expanded late, so cmd does not read them as a pipe and a
+rem redirection (which ended the script before the game started).
+if defined VICTORY_AUTOTUNE_SUMMARY (
+    setlocal EnableDelayedExpansion
+    echo  AutoTune: !VICTORY_AUTOTUNE_SUMMARY!
+    endlocal
+)
 echo  DLSS SDK: %VICTORY_STREAMLINE_DIR%
 echo  FSR3 SDK: %VICTORY_FIDELITYFX_DIR%
 echo  Console : %VICTORY_CONSOLE%   Diag Log: %VICTORY_DIAG_LOG_PATH%

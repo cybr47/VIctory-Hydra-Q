@@ -152,6 +152,14 @@ const ITEMS: &[Item] = &[
         ],
         live: true,
     },
+    // NIS sharpening of the DLSS output (crate::sharpen; Darner 82aa862);
+    // nothing without DLSS. Unset shows as OFF.
+    Item {
+        var: crate::sharpen::SWITCH,
+        label: "SHARPEN AFTER DLSS (NIS)",
+        values: &[("0", "OFF"), ("0.2", "0.2"), ("0.35", "0.35"), ("0.5", "0.5"), ("0.7", "0.7"), ("1", "1.0 (MAX)")],
+        live: true,
+    },
     Item {
         var: "VICTORY_MENU_FRAMEGEN",
         label: "FRAME GENERATION",
@@ -363,6 +371,7 @@ fn live(item: &Item) -> bool {
             | "VICTORY_WC_NO_BACK"
             | "VICTORY_TEXTURE_NO_WAIT"
             | "VICTORY_GPU_DETILE"
+            | crate::sharpen::SWITCH
     ) || (item.var == "VICTORY_MENU_FRAMEGEN" && crate::streamline::framegen_live())
         || (item.var == "VICTORY_MENU_DLSS" && crate::streamline::dlss_live())
         || (item.var == "VICTORY_DLSS_PRESET" && crate::streamline::dlss_live())
@@ -416,6 +425,8 @@ fn fps_line() -> Option<String> {
 }
 
 fn index_of(item: &Item, value: &str) -> Option<usize> {
+    // Sharpening unset is off.
+    let value = if item.var == crate::sharpen::SWITCH && value.is_empty() { "0" } else { value };
     item.values
         .iter()
         .position(|(v, _)| v.eq_ignore_ascii_case(value))
@@ -2617,6 +2628,7 @@ pub(crate) fn apply_live_var(var: &str, value: &str) -> Result<(), &'static str>
         "VICTORY_WC_NO_BACK" => crate::shadow::set_wc_no_back_live(value == "1"),
         "VICTORY_TEXTURE_NO_WAIT" => crate::texture::set_no_wait_live(value == "1"),
         "VICTORY_GPU_DETILE" => crate::gpudetile::set_live(value == "1"),
+        crate::sharpen::SWITCH => crate::sharpen::set(value),
         "VICTORY_VRS" => {
             crate::vrs::set_live(value);
         }

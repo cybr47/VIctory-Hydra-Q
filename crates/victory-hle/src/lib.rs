@@ -111,6 +111,13 @@ impl ImportResolver for HleResolver {
     }
 }
 
+/// A line logged at INFO for `victory`, which has no `tracing` of its own
+/// (its run header, `apps/victory/src/header.rs`): adding the dependency there
+/// would change `Cargo.lock`, which the shader cache's key is made from.
+pub fn log_info(line: &str) {
+    tracing::info!(target: "victory", "{line}");
+}
+
 // The registry is code-only, so the "Missing" outcome can be checked on any
 // host; host pass-through itself needs Windows.
 #[cfg(test)]

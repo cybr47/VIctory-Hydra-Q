@@ -1,0 +1,79 @@
+name: Rig build
+
+# The downloadable Windows build for the rig profile (docs/rig-5600-3060.md):
+# this branch's victory.exe and stock Hydra 60d36c7's, side by side with the
+# launchers, so `Play-Rig-5600-3060.cmd s` and `0`..`6` all run from one
+# folder. Separate from CI (ci.yml), whose gates are unchanged: the package
+# is made even when a gate is red, and the tests run in a job of their own.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rig-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Stock Hydra Stage 18, the A/B's "s" step.
+  STOCK: 60d36c72792e60643b6905947444af4ea98c0c58
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build this branch
+        run: cargo build --release --locked -p victory
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.STOCK }}
+          path: stock
+      - name: Build stock 60d36c7
+        working-directory: stock
+        run: cargo build --release --locked -p victory
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "rig-package"
+          New-Item -ItemType Directory -Force "$out/scripts", "$out/docs" | Out-Null
+          Copy-Item target/release/victory.exe "$out/victory.exe"
+          Copy-Item stock/target/release/victory.exe "$out/victory-stock-60d36c7.exe"
+          Copy-Item *.cmd, Auto-Tune.ps1, user-overrides.txt, bindings.ini, victory-controls.txt, victory.example.toml $out
+          Copy-Item scripts/rig-bench-summary.py "$out/scripts/"
+          Copy-Item docs/rig-5600-3060.md "$out/docs/"
+          $rev = git rev-parse --short=12 HEAD
+          "Hydra-Q $rev (victory.exe) and stock Hydra $env:STOCK (victory-stock-60d36c7.exe). See docs\rig-5600-3060.md." |
+            Set-Content "$out/BUILD.txt"
+          Get-ChildItem -Recurse $out | Select-Object FullName, Length | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-q-rig-${{ github.sha }}
+          path: rig-package
+          retention-days: 30
+
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy, the crates this branch makes clean
+        run: cargo clippy -p victory-shader -p victory-loader --all-targets --locked -- -D warnings
+      - name: Shader tests (valu forms, NaN scrub)
+        run: cargo test --locked -p victory-shader --lib
+      - name: GPU tests this branch touches
+        run: |
+          cargo test --locked -p victory-gpu --lib streamline::
+          cargo test --locked -p victory-gpu --lib sharpen
+          cargo test --locked -p victory-gpu --lib host::menu::
+      - name: Launcher tests (run header)
+        run: cargo test --locked -p victory --bin victory

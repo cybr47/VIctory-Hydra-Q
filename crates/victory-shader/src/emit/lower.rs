@@ -140,6 +140,21 @@ pub(crate) fn nan_scrub() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_NAN_SCRUB").is_some_and(|v| v == "1"))
 }
 
+/// `VICTORY_NAN_SCRUB_HOLD=1` (off by default; only with `VICTORY_NAN_SCRUB=1`):
+/// the scrub keeps infinities. A colour a pixel shader writes is 0 where it is
+/// NaN and the largest half-float of its sign where it is an infinity (then
+/// `VICTORY_HDR_CLAMP`'s range), not 0: a 0 there made the sun's and the sky's
+/// brightest texels black, and the title's bloom and temporal history spread
+/// the hole. An image store keeps its infinities (cloud, fog and ray-distance
+/// stores use them as "nothing here"), and a channel not known to be a float
+/// loses only the NaN patterns a host writes, not an integer mask of all ones.
+/// The tests are on the bits, which fast-math (`VICTORY_FAST_FLOAT`) cannot
+/// fold away. (VIctory-RTX v4.1.1, HUAXIANs 95b02289, 2026-12-05.)
+pub(crate) fn nan_scrub_hold() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_NAN_SCRUB_HOLD").is_some_and(|v| v == "1"))
+}
+
 /// Whether the title dispatches the program by a count of threads whose last
 /// group may be partial: the structure builder's programs of one dimension.
 /// Where no group barrier, two-wave exchange, or loop back to the entry
@@ -627,7 +642,6 @@ mod analysis;
 pub use analysis::with_program;
 pub use analysis::{lds_clamped, lds_clamped_mesh};
 pub(super) use analysis::last_resort_wanted;
-pub(in crate::emit) use analysis::lane_regions;
 pub(in crate::emit) use analysis::once_per_thread;
 use analysis::{CLAMPED, CLAMPED_MESH, lds_mesh_free};
 pub(super) use analysis::{
@@ -917,6 +931,14 @@ pub fn set_host_rdna(on: bool) {
     HOST_RDNA.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator that the host's shaders run on NVIDIA hardware
+/// ([`super::host_float`]: its forms were checked on such a card only).
+pub fn set_host_nvidia(on: bool) {
+    HOST_NVIDIA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(test)]
 thread_local! {
     /// A test's choice for [`host_rdna`], for its thread only.
@@ -933,6 +955,8 @@ pub(super) fn host_rdna() -> u32 {
         || (super::fast_float() & super::fast_float::RDNA_ALL != 0)
     {
         super::rdna_float()
+    } else if HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed) {
+        super::host_float()
     } else {
         0
     }
@@ -4195,6 +4219,9 @@ impl<'a> Lower<'a> {
         if !nan_scrub() {
             return f;
         }
+        if nan_scrub_hold() {
+            return self.scrub_nan_holding(f);
+        }
         // |f| >= inf, unordered: true for NaN too (an infinity alone whitened the picture).
         let c = self.cur;
         let a = self.unary(6, f);
@@ -4202,6 +4229,57 @@ impl<'a> Lower<'a> {
         let bad = self.s.m.cmp(c, pred::UGE, a, inf);
         let zero = self.s.m.f32(0);
         self.s.m.select(c, bad, zero, f)
+    }
+
+    /// [`Self::scrub_nan`] with `VICTORY_NAN_SCRUB_HOLD=1`: NaN to 0, an
+    /// infinity to 65504 of its sign.
+    fn scrub_nan_holding(&mut self, f: V) -> V {
+        let c = self.cur;
+        let bits = self.as_int(f);
+        let mask = self.s.m.i32(0x7FFF_FFFF);
+        let abs = self.s.m.bin(c, Bin::And, bits, mask);
+        let inf = self.s.m.i32(0x7F80_0000);
+        let is_inf = self.s.m.cmp(c, pred::EQ, abs, inf);
+        let is_nan = self.s.m.cmp(c, pred::IUGT, abs, inf);
+        let sign_mask = self.s.m.i32(0x8000_0000);
+        let half_max = self.s.m.i32(0x477F_E000); // 65504.0
+        let sign = self.s.m.bin(c, Bin::And, bits, sign_mask);
+        let held_bits = self.s.m.bin(c, Bin::Or, sign, half_max);
+        let held = self.as_float(held_bits);
+        let zero = self.s.m.f32(0);
+        let no_inf = self.s.m.select(c, is_inf, held, f);
+        self.s.m.select(c, is_nan, zero, no_inf)
+    }
+
+    /// The scrub of an image store's channel (`VICTORY_NAN_SCRUB=1`). As
+    /// [`Self::scrub_nan`], except with `VICTORY_NAN_SCRUB_HOLD=1`: a channel
+    /// known to be a float (`float`) is 0 where it is NaN and keeps an
+    /// infinity; any other is 0 only where its bits are a NaN a host writes
+    /// (`0x7FC00000` of either sign, `0x7FFFFFFF`), so an integer mask of all
+    /// ones goes through.
+    fn scrub_nan_stored(&mut self, f: V, float: bool) -> V {
+        if !nan_scrub() {
+            return f;
+        }
+        if !nan_scrub_hold() {
+            return self.scrub_nan(f);
+        }
+        let c = self.cur;
+        let bits = self.as_int(f);
+        let mask = self.s.m.i32(0x7FFF_FFFF);
+        let abs = self.s.m.bin(c, Bin::And, bits, mask);
+        let is_nan = if float {
+            let inf = self.s.m.i32(0x7F80_0000);
+            self.s.m.cmp(c, pred::IUGT, abs, inf)
+        } else {
+            let quiet = self.s.m.i32(0x7FC0_0000);
+            let ones = self.s.m.i32(0x7FFF_FFFF);
+            let is_quiet = self.s.m.cmp(c, pred::EQ, abs, quiet);
+            let is_ones = self.s.m.cmp(c, pred::EQ, bits, ones);
+            self.s.m.bin(c, Bin::Or, is_quiet, is_ones)
+        };
+        let zero = self.s.m.f32(0);
+        self.s.m.select(c, is_nan, zero, f)
     }
 
     fn unary(&mut self, op: u32, f: V) -> V {
@@ -4436,20 +4514,31 @@ impl<'a> Lower<'a> {
         if super::fast_float() & super::fast_float::LEGACY != 0 {
             return self.s.m.bin(c, Bin::Mul, a, b);
         }
-        if host_rdna() & super::rdna::LEGACY != 0 {
-            let m = self.s.m.bin(c, Bin::Mul, a, b);
+        let bits = host_rdna();
+        if bits & super::rdna::LEGACY != 0 {
             let zero = self.s.m.f32(0);
             // A product is not 0 only where one factor is 0 and the other an
             // infinity or no number: never of a value with itself, nor of two
             // finite ones, and only where the finite one of two is 0.
             let (fa, fb) = (self.s.m.bounded(a, 12).is_some(), self.s.m.bounded(b, 12).is_some());
             let not_zero = |l: &Self, x: V| l.s.m.float_k(x).is_some_and(|k| k != 0.0 && k.is_finite());
-            if a == b || fa && fb || not_zero(self, a) || not_zero(self, b) {
-                return m;
+            if a == b {
+                // Never -0.
+                return self.s.m.bin(c, Bin::Mul, a, b);
             }
+            // With the hardware's zero kept (`VICTORY_HOST_FLOAT`), +0 exactly
+            // where a factor is 0: asked of the factors, not of the product (a
+            // product of two numbers that are not 0 may round to -0, and stays -0).
+            let exact = bits & super::rdna::ZERO_SIGN != 0;
+            if !exact && (fa && fb || not_zero(self, a) || not_zero(self, b)) {
+                return self.s.m.bin(c, Bin::Mul, a, b);
+            }
+            let m = self.s.m.bin(c, Bin::Mul, a, b);
             let asked = match (fa, fb) {
-                (true, _) => a,
-                (_, true) => b,
+                _ if exact && not_zero(self, a) => b,
+                _ if exact && not_zero(self, b) => a,
+                (true, _) if !exact => a,
+                (_, true) if !exact => b,
                 _ => {
                     let (a, b) = (self.unary(6, a), self.unary(6, b));
                     self.binary(36, a, b)
@@ -12324,15 +12413,16 @@ impl<'a> Lower<'a> {
                         x = self.s.m.bin(self.cur, Bin::LShr, x, k16);
                     }
                     let f32t = self.s.t.f32;
-                    self.s
-                        .op(self.cur, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[x])
+                    let f = self
+                        .s
+                        .op(self.cur, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[x]);
+                    // `VICTORY_NAN_SCRUB=1` (see `scrub_nan_stored`).
+                    self.scrub_nan_stored(f, true)
                 } else {
-                    self.float_of(v)?
+                    let known = self.floats.contains_key(&v);
+                    let f = self.float_of(v)?;
+                    self.scrub_nan_stored(f, known)
                 });
-            }
-            // `VICTORY_NAN_SCRUB=1` (see `scrub_nan`).
-            for v in &mut vals {
-                *v = self.scrub_nan(*v);
             }
             let h = self.handle(site, src, false, props)?;
             let at = self.begin_guarded(guard);

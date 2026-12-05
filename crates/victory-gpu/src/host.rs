@@ -1548,6 +1548,8 @@ fn create() -> anyhow::Result<Host> {
             let amd = crate::indirect::amd(&device);
             let forced = std::env::var_os("VICTORY_HOST_RDNA").is_some_and(|v| v == "1");
             victory_shader::emit::set_host_rdna(forced || amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
+            // `VICTORY_HOST_FLOAT` (asked for): exact host forms on NVIDIA's cards.
+            victory_shader::emit::set_host_nvidia(crate::indirect::vendor(&device) == Some(0x10de));
         }
         // Every translated shader is SM 6.6: below it each pipeline is refused (E_INVALIDARG),
         // and the title falls over within seconds (Windows 10's own D3D12, 2026-11-27).
@@ -14891,6 +14893,14 @@ impl Meter {
                 making = crate::pipeline::making(),
                 placed = crate::descriptor::host::PLACED_TEXTURE_SLOTS.load(Ordering::Relaxed),
                 objects = crate::descriptor::host::OBJECT_TEXTURE_SLOTS.load(Ordering::Relaxed)
+            );
+            // Rendered and displayed rates apart (frame generation shows more frames than the
+            // title renders; the line above counts the rendered ones), for A/B summaries
+            // (`scripts/rig-bench-summary.py`).
+            let shown = crate::streamline::shown_per_frame();
+            tracing::info!(
+                "frames shown: {fps:.1} fps rendered, {:.1} fps displayed ({shown} shown per rendered frame)",
+                fps * f64::from(shown)
             );
             let (defrag_dispatches, defrag_groups, defrag_indirect) = crate::draw::defrag_counts();
             if defrag_dispatches > 0 || defrag_indirect > 0 {
