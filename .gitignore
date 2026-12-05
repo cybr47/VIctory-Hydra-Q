@@ -92,3 +92,6 @@ Thumbs.db
 # Runtime logs and local Agility SDK redistributables
 *.log
 /D3D12/
+
+# Rig-profile benchmark runs (Play-Rig-5600-3060.cmd): logs and per-run F1 files
+/bench-logs/
