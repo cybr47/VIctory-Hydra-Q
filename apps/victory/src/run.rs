@@ -10,6 +10,9 @@ mod native_1440p;
 #[path = "heap_budget.rs"]
 mod heap_budget;
 
+#[path = "header.rs"]
+mod header;
+
 /// The image folder `images` with `suffix` added to its name, made if it is
 /// missing: an image patched further goes beside the others.
 fn image_folder_with(images: &Path, suffix: &str) -> Result<std::path::PathBuf> {
@@ -580,6 +583,12 @@ pub fn run(
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
+    // What ran: build, monitor, switches in effect (after the F1 file), cache state.
+    header::log(
+        &cfg.cache_dir,
+        if matches!(console, Console::SeriesS) { "series-s" } else { "series-x" },
+        native_1440p::monitor_size(),
+    );
     if let Some(dir) = cfg.prepare_page_files()? {
         victory_hle::modules::xmem::use_page_files(dir);
     }

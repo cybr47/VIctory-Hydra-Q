@@ -94,7 +94,7 @@ fn for_monitor((w, h): (u32, u32)) -> (u32, u32) {
 
 /// The main monitor's size in pixels.
 #[cfg(windows)]
-fn monitor_size() -> Option<(u32, u32)> {
+pub(super) fn monitor_size() -> Option<(u32, u32)> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     // SAFETY: plain queries. (The process is not DPI aware yet, so a scaled
     // desktop reports its scaled size; the shape is what counts here.)
@@ -103,7 +103,7 @@ fn monitor_size() -> Option<(u32, u32)> {
 }
 
 #[cfg(not(windows))]
-fn monitor_size() -> Option<(u32, u32)> {
+pub(super) fn monitor_size() -> Option<(u32, u32)> {
     None
 }
 

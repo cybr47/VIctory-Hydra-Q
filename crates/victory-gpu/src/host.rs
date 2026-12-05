@@ -14892,6 +14892,14 @@ impl Meter {
                 placed = crate::descriptor::host::PLACED_TEXTURE_SLOTS.load(Ordering::Relaxed),
                 objects = crate::descriptor::host::OBJECT_TEXTURE_SLOTS.load(Ordering::Relaxed)
             );
+            // Rendered and displayed rates apart (frame generation shows more frames than the
+            // title renders; the line above counts the rendered ones), for A/B summaries
+            // (`scripts/rig-bench-summary.py`).
+            let shown = crate::streamline::shown_per_frame();
+            tracing::info!(
+                "frames shown: {fps:.1} fps rendered, {:.1} fps displayed ({shown} shown per rendered frame)",
+                fps * f64::from(shown)
+            );
             let (defrag_dispatches, defrag_groups, defrag_indirect) = crate::draw::defrag_counts();
             if defrag_dispatches > 0 || defrag_indirect > 0 {
                 tracing::info!(

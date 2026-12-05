@@ -3,24 +3,50 @@ rem Hydra-Q rig profile: Ryzen 5 5600 (6C/12T), RTX 3060 12 GB, 32 GB RAM, 1920x
 rem Series X, DLSS Balanced, frame generation off. Each step adds ONE change on top of the one
 rem before it, so two neighbouring steps are an A/B of that change alone (docs\rig-5600-3060.md).
 rem
-rem   Play-Rig-5600-3060.cmd 0   Stage 18 as it ships for a 12 GB card (3840x2160 output)
-rem   Play-Rig-5600-3060.cmd 1   + 2560x1440 output (VICTORY_NATIVE_1440P=1)
+rem   Play-Rig-5600-3060.cmd s   stock Hydra 60d36c7 (victory-stock-60d36c7.exe), step 0's settings
+rem   Play-Rig-5600-3060.cmd 0   Hydra-Q control: every experiment off, stock-equivalent (catches
+rem                              a regression of the ported code itself against "s")
+rem   Play-Rig-5600-3060.cmd 1   + 2560x1440 output (VICTORY_NATIVE_1440P=1); stock Auto-Tune keeps
+rem                              3840x2160 on a 12 GB card. Steps 2-4 keep 2560x1440.
 rem   Play-Rig-5600-3060.cmd 2   + skinned meshes (skin, hair) waited for (VICTORY_CHARACTER_WAIT=1)
 rem   Play-Rig-5600-3060.cmd 3   + DLSS told the camera planes nearer first (VICTORY_DLSS_PLANES_ORDER=1)
 rem   Play-Rig-5600-3060.cmd 4   + NIS sharpening of DLSS's output (VICTORY_SHARPEN=0.5; F1 changes it live)
-rem   Play-Rig-5600-3060.cmd 2h  step 2 with the face relocation pass run, not left out (A/B, costs GPU time)
 rem
-rem No argument: the highest step. The log of each run goes to bench-logs\, and the F1 menu
-rem file is a fresh one per run there, so a choice saved in F1 never leaks into the next step.
-rem Summarise a run:  python scripts\rig-bench-summary.py bench-logs\<log file>
-setlocal
+rem Suffixes, after the number (only one change each):
+rem   h   run the face relocation pass (02384a60fda6f2d0) Play-VIctory.cmd leaves out ("2h" vs "2")
+rem   f   AMD FSR 3 frame generation 2x ("4f" vs "4"); the logs keep rendered and shown fps apart
+rem
+rem No argument: step 4. Each run's log goes to bench-logs\, and the F1 menu file is a fresh one
+rem per run there, so a choice saved in F1 never leaks into the next step. Then:
+rem   python scripts\rig-bench-summary.py bench-logs\step*.log
+setlocal EnableExtensions
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "STEP=%~1"
 if "%STEP%"=="" set "STEP=4"
 set "STEPNUM=%STEP:h=%"
+set "STEPNUM=%STEPNUM:f=%"
+set "FACES=0"
+set "FG=0"
+if /i not "%STEP:h=%"=="%STEP%" set "FACES=1"
+if /i not "%STEP:f=%"=="%STEP%" set "FG=1"
+
+rem "s": the stock build, with step 0's settings.
+if /i "%STEPNUM%"=="s" (
+    set "STEPNUM=0"
+    set "VICTORY_RUNNER=%ROOT%\victory-stock-60d36c7.exe"
+)
+if "%STEPNUM%"=="" goto :bad_step
+for /f "delims=0123456789" %%X in ("%STEPNUM%") do goto :bad_step
+if %STEPNUM% GTR 4 goto :bad_step
+if defined VICTORY_RUNNER if not exist "%VICTORY_RUNNER%" (
+    echo Not found: %VICTORY_RUNNER%
+    echo Step "s" needs the stock build beside this file ^(the CI artifact has it^).
+    exit /b 2
+)
 
 rem ---- The fixed part: the same in every step ----
+set "VICTORY_RIG_STEP=%STEP%"
 set "VICTORY_CONSOLE=series-x"
 set "VICTORY_DLSS=1"
 set "VICTORY_DLSS_MODE=balanced"
@@ -41,9 +67,13 @@ if %STEPNUM% GEQ 1 set "VICTORY_NATIVE_1440P=1"
 if %STEPNUM% GEQ 2 set "VICTORY_CHARACTER_WAIT=1"
 if %STEPNUM% GEQ 3 set "VICTORY_DLSS_PLANES_ORDER=1"
 if %STEPNUM% GEQ 4 set "VICTORY_SHARPEN=0.5"
-rem "h" after the number: run the face relocation pass (02384a60fda6f2d0) that Play-VIctory.cmd
-rem leaves out for speed; heat haze stays left out.
-if /i not "%STEP%"=="%STEPNUM%" set "VICTORY_LEAVE_OUT=731a39171b568298"
+rem The stock default (Play-VIctory.cmd), named here so the log shows it in every step.
+set "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298"
+if "%FACES%"=="1" set "VICTORY_LEAVE_OUT=731a39171b568298"
+if "%FG%"=="1" (
+    set "VICTORY_FSR_FRAMEGEN=1"
+    set "VICTORY_FRAMEGEN_X=2"
+)
 
 rem ---- Where the run's log and F1 file go ----
 if not exist "%ROOT%\bench-logs" mkdir "%ROOT%\bench-logs"
@@ -53,10 +83,16 @@ set "VICTORY_MENU_FILE=%ROOT%\bench-logs\menu-step%STEP%-%STAMP%.txt"
 
 echo.
 echo  Rig profile  : Ryzen 5 5600 / RTX 3060 12 GB / 32 GB / 1080p
-echo  Step         : %STEP%   (Series X, DLSS %VICTORY_DLSS_MODE%, frame generation off)
+echo  Step         : %STEP%   (Series X, DLSS %VICTORY_DLSS_MODE%)
+if defined VICTORY_RUNNER echo  Build        : %VICTORY_RUNNER%
 echo  1440p output : %VICTORY_NATIVE_1440P%   character wait: %VICTORY_CHARACTER_WAIT%   planes order: %VICTORY_DLSS_PLANES_ORDER%   sharpen: %VICTORY_SHARPEN%
-if defined VICTORY_LEAVE_OUT echo  Leave out    : %VICTORY_LEAVE_OUT%
+echo  Leave out    : %VICTORY_LEAVE_OUT%
+echo  FSR 3 FG     : %VICTORY_FSR_FRAMEGEN% (x%VICTORY_FRAMEGEN_X%)
 echo  Log          : %VICTORY_LOG_FILE%
 echo.
 call "%ROOT%\Play-VIctory.cmd" %2 %3 %4 %5 %6 %7 %8 %9
-endlocal
+endlocal & exit /b %errorlevel%
+
+:bad_step
+echo Unknown step "%STEP%": use s, 0, 1, 2, 3 or 4, with h and/or f after the number.
+endlocal & exit /b 2
