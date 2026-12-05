@@ -35,8 +35,12 @@
 //! one dispatch per upscaling; the extra memory is one output-sized texture
 //! (16 MB at 1920x1080 in RGBA16F), made only once the pass first runs.
 //!
-//! The shader is the SDK's, unchanged (`sharpen/`, MIT, see its LICENSE),
-//! compiled at run time by [`crate::hlsl`] (the system's `D3DCompile`,
+//! The shader is the SDK's (`sharpen/`, MIT, see its LICENSE) with one line
+//! changed: `getY` in the HDR linear mode takes the square root of the
+//! luminance held at 0 or more, as VIctory-RTX v4.1.1 (HUAXIANs 95b02289)
+//! did: a float texture can hold negative channels, the root of a negative
+//! luminance is NaN, and that NaN went out as a black texel into the picture
+//! the title post-processes and frame generation reads. Compiled at run time by [`crate::hlsl`] (the system's `D3DCompile`,
 //! `cs_5_1`, DXC as the fallback) on a thread of its own the first time it
 //! is needed: until it is made, upscalings are not sharpened (no hitch on
 //! the title's thread). The constants are NIS_Config.h's
