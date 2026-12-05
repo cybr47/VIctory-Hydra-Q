@@ -24,6 +24,9 @@ rem No argument: step 4 (steps 5 and 6 are under test). Each run's log goes to b
 rem per run there, so a choice saved in F1 never leaks into the next step. Then:
 rem   python scripts\rig-bench-summary.py bench-logs\step*.log
 setlocal EnableExtensions
+rem A run that ended abnormally (a launcher error) can leave its VICTORY_* settings in this
+rem console: start every step from none, so no step inherits another's (VICTORY_GAME_DIR kept).
+for /f "delims==" %%V in ('set VICTORY_ 2^>nul') do if /i not "%%V"=="VICTORY_GAME_DIR" set "%%V="
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "STEP=%~1"
