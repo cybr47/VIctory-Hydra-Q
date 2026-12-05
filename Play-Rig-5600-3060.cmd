@@ -7,6 +7,7 @@ rem   Play-Rig-5600-3060.cmd 0   Stage 18 as it ships for a 12 GB card (3840x216
 rem   Play-Rig-5600-3060.cmd 1   + 2560x1440 output (VICTORY_NATIVE_1440P=1)
 rem   Play-Rig-5600-3060.cmd 2   + skinned meshes (skin, hair) waited for (VICTORY_CHARACTER_WAIT=1)
 rem   Play-Rig-5600-3060.cmd 3   + DLSS told the camera planes nearer first (VICTORY_DLSS_PLANES_ORDER=1)
+rem   Play-Rig-5600-3060.cmd 4   + NIS sharpening of DLSS's output (VICTORY_SHARPEN=0.5; F1 changes it live)
 rem   Play-Rig-5600-3060.cmd 2h  step 2 with the face relocation pass run, not left out (A/B, costs GPU time)
 rem
 rem No argument: the highest step. The log of each run goes to bench-logs\, and the F1 menu
@@ -16,7 +17,7 @@ setlocal
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "STEP=%~1"
-if "%STEP%"=="" set "STEP=3"
+if "%STEP%"=="" set "STEP=4"
 set "STEPNUM=%STEP:h=%"
 
 rem ---- The fixed part: the same in every step ----
@@ -35,9 +36,11 @@ rem ---- The steps (cumulative) ----
 set "VICTORY_NATIVE_1440P=0"
 set "VICTORY_CHARACTER_WAIT=0"
 set "VICTORY_DLSS_PLANES_ORDER=0"
+set "VICTORY_SHARPEN=0"
 if %STEPNUM% GEQ 1 set "VICTORY_NATIVE_1440P=1"
 if %STEPNUM% GEQ 2 set "VICTORY_CHARACTER_WAIT=1"
 if %STEPNUM% GEQ 3 set "VICTORY_DLSS_PLANES_ORDER=1"
+if %STEPNUM% GEQ 4 set "VICTORY_SHARPEN=0.5"
 rem "h" after the number: run the face relocation pass (02384a60fda6f2d0) that Play-VIctory.cmd
 rem leaves out for speed; heat haze stays left out.
 if /i not "%STEP%"=="%STEPNUM%" set "VICTORY_LEAVE_OUT=731a39171b568298"
@@ -51,7 +54,7 @@ set "VICTORY_MENU_FILE=%ROOT%\bench-logs\menu-step%STEP%-%STAMP%.txt"
 echo.
 echo  Rig profile  : Ryzen 5 5600 / RTX 3060 12 GB / 32 GB / 1080p
 echo  Step         : %STEP%   (Series X, DLSS %VICTORY_DLSS_MODE%, frame generation off)
-echo  1440p output : %VICTORY_NATIVE_1440P%   character wait: %VICTORY_CHARACTER_WAIT%   planes order: %VICTORY_DLSS_PLANES_ORDER%
+echo  1440p output : %VICTORY_NATIVE_1440P%   character wait: %VICTORY_CHARACTER_WAIT%   planes order: %VICTORY_DLSS_PLANES_ORDER%   sharpen: %VICTORY_SHARPEN%
 if defined VICTORY_LEAVE_OUT echo  Leave out    : %VICTORY_LEAVE_OUT%
 echo  Log          : %VICTORY_LOG_FILE%
 echo.

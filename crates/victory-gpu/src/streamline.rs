@@ -1992,6 +1992,12 @@ fn evaluate(host: &crate::host::HostList, up: &Upscale, id: u64) -> bool {
         Ok(recorded) => recorded,
         Err(why) => return fail(&why),
     };
+    // VICTORY_SHARPEN (crate::sharpen, Darner 82aa862): NIS sharpening of what DLSS just
+    // wrote, before the title tone-maps it and draws its interface. Off (0, the default):
+    // one atomic load.
+    if let Some((output, state)) = textures[OUTPUT].as_ref() {
+        crate::sharpen::after_dlss(host, output, *state, camera.output);
+    }
     crate::external::output_written(up.resources[OUTPUT].0);
     DLSS_LAST_FRAME.fetch_max(crate::queue::frame_count(), AcqRel);
     EVALUATED.fetch_add(1, Relaxed);
